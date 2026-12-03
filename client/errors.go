@@ -77,3 +77,28 @@ func (e *NotFoundError) Error() string {
 func (e *NotFoundError) Is(target error) bool {
 	return target == ErrNotFound
 }
+
+// ConflictError reports an HTTP 409 from the Illumio Console, which is how it
+// rejects a duplicate: a user with the same email, an external group with the
+// same claim, a service account with the same name.
+type ConflictError struct {
+	Resource string
+	Detail   string
+}
+
+func (e *ConflictError) Error() string {
+	if e.Detail == "" {
+		return fmt.Sprintf("conflict: %s already exists", e.Resource)
+	}
+	return fmt.Sprintf("conflict: %s", e.Detail)
+}
+
+// Is lets errors.Is(err, ErrConflict) match this type.
+func (e *ConflictError) Is(target error) bool {
+	return target == ErrConflict
+}
+
+// IsNotFound reports whether err is a 404 from the PCE or the Console.
+func IsNotFound(err error) bool {
+	return errors.Is(err, ErrNotFound)
+}

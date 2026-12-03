@@ -19,6 +19,7 @@ import (
 
 const (
 	pceHostKey       = "pce_host"
+	consoleHostKey   = "console_host"
 	apiUsernameKey   = "api_username"
 	apiSecretKey     = "api_secret"
 	timeoutKey       = "request_timeout"
@@ -50,6 +51,16 @@ func Provider() *schema.Provider {
 				Required:    true,
 				DefaultFunc: schema.EnvDefaultFunc("ILLUMIO_PCE_HOST", nil),
 				Description: "Host URL of Illumio PCE. This can also be set by environment variable `ILLUMIO_PCE_HOST`",
+			},
+			consoleHostKey: {
+				Type:        schema.TypeString,
+				Optional:    true,
+				DefaultFunc: schema.EnvDefaultFunc("ILLUMIO_CONSOLE_HOST", nil),
+				Description: "URL of the tenant's Illumio Console, e.g. `https://my-tenant.illumio.ai`. " +
+					"Required only for the `illumio-core_console_*` resources and data sources, which manage " +
+					"users and permissions through the Console REST API (`/api/public/v3`). The Console is " +
+					"tenant specific and authenticates with the same `api_username` and `api_secret` as the PCE. " +
+					"This can also be set by environment variable `ILLUMIO_CONSOLE_HOST`",
 			},
 			apiUsernameKey: {
 				Type:        schema.TypeString,
@@ -157,6 +168,9 @@ func Provider() *schema.Provider {
 			"illumio-core_service_binding":                    resourceIllumioServiceBinding(),
 			"illumio-core_enforcement_boundary":               resourceIllumioEnforcementBoundary(),
 			"illumio-core_provisioning":                       resourceIllumioProvisioning(),
+			"illumio-core_console_user":                       resourceIllumioConsoleUser(),
+			"illumio-core_console_external_group":             resourceIllumioConsoleExternalGroup(),
+			"illumio-core_console_service_account":            resourceIllumioConsoleServiceAccount(),
 		},
 		DataSourcesMap: map[string]*schema.Resource{
 			"illumio-core_firewall_settings":                   datasourceIllumioFirewallSettings(),
@@ -204,6 +218,9 @@ func Provider() *schema.Provider {
 			"illumio-core_enforcement_boundary":                datasourceIllumioEnforcementBoundary(),
 			"illumio-core_enforcement_boundaries":              datasourceIllumioEnforcementBoundaries(),
 			"illumio-core_container_cluster_service_backends":  datasourceIllumioContainerClusterServiceBackends(),
+			"illumio-core_console_user":                        datasourceIllumioConsoleUser(),
+			"illumio-core_console_users":                       datasourceIllumioConsoleUsers(),
+			"illumio-core_console_roles":                       datasourceIllumioConsoleRoles(),
 		},
 		ConfigureContextFunc: providerConfigure,
 	}
@@ -245,6 +262,34 @@ func providerConfigure(ctx context.Context, d *schema.ResourceData) (interface{}
 		HrefFilename:  hrefFilename,
 		WriteHrefFile: d.Get(writeHrefFileKey).(bool),
 	}
+
+	// The Console is optional: most configurations only manage PCE policy.
+	// It shares credentials and connection settings with the PCE client, and
+	// differs only in host and API prefix.
+	if consoleHost := d.Get(consoleHostKey).(string); consoleHost != "" {
+		consoleClient, err := client.NewConsole(
+			consoleHost,
+			d.Get(apiUsernameKey).(string),
+			d.Get(apiSecretKey).(string),
+			d.Get(timeoutKey).(int),
+			rate.NewLimiter(rate.Limit(float64(125)/float64(60)), 1),
+			d.Get(backoffTimeKey).(int),
+			d.Get(maxRetriesKey).(int),
+			insecure,
+			d.Get(caFileKey).(string),
+			d.Get(proxyURLKey).(string),
+			d.Get(proxyCredsKey).(string),
+		)
+		if err != nil {
+			return nil, append(diagnostics, diag.Diagnostic{
+				Severity: diag.Error,
+				Summary:  "Unable to create Illumio Console client",
+				Detail:   fmt.Sprintf("console_host %q is not usable. Error - %v", consoleHost, err),
+			})
+		}
+		providerConfig.ConsoleClient = consoleClient
+	}
+
 	return providerConfig, diagnostics
 }
 
@@ -288,6 +333,9 @@ func validateInput(d *schema.ResourceData) diag.Diagnostics {
 // Config Configuration for provider
 type Config struct {
 	IllumioClient *client.V2
+	// ConsoleClient talks to the Illumio Console REST API, which manages the
+	// tenant's users and permissions. It is nil unless console_host is set.
+	ConsoleClient *client.V2
 	HrefFilename  string
 	// WriteHrefFile controls whether policy mutations are recorded to
 	// hrefs.csv for the deprecated provision binary. Users of the

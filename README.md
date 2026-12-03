@@ -50,6 +50,7 @@ The provider can be used to manage policy and objects within the Illumio Policy 
 - Pairing Profiles and Pairing Keys
 - Deny Rules and Override-Deny Rules *(this fork)*
 - Policy Provisioning *(this fork)*
+- Illumio Console users, external groups and service accounts, with their roles *(this fork)*
 
 See [the documentation site](https://alexgoller.github.io/terraform-provider-illumio-core/) for a more comprehensive list. Documentation for the upstream provider, without this fork's additions, is on the [Terraform Registry](https://registry.terraform.io/providers/illumio/illumio-core/latest/docs).  
 

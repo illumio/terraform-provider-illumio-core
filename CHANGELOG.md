@@ -1,3 +1,59 @@
+## 2.4.0 (Unreleased)
+
+FEATURES:
+
+* Manage Illumio Console users and permissions. User management moved out of
+  the PCE into the Illumio Console (`https://<tenant>.illumio.ai`), which has
+  its own REST API at `/api/public/v3`, authenticated with the same API key.
+  The provider gains an optional `console_host` argument (or
+  `ILLUMIO_CONSOLE_HOST`) and, when it is set, these resources and data sources:
+
+  - `illumio-core_console_user` — a user with `first_name`, `last_name`,
+    `email`, `type` (`local` or `external`, converted in place when changed),
+    `locked`, an optional `access_restriction_id`, and the roles granted to
+    them as `roles_and_scopes` blocks.
+  - `illumio-core_console_external_group` — maps an identity provider group
+    claim to a set of roles.
+  - `illumio-core_console_service_account` — a service account with its first
+    API key; the key's `secret` is returned once and kept in state as a
+    sensitive value.
+  - Data sources `illumio-core_console_user` (by `id` or `email`),
+    `illumio-core_console_users` (filterable) and `illumio-core_console_roles`
+    (the grantable role ids and whether each needs a scope).
+
+  Permissions are not an object of their own in the Console: every carrier has
+  a `roles_and_scopes` set of `{ role_id, scope { type, value } }`. Updating a
+  user sends only what changed, since the Console rejects an empty update;
+  removing the block removes every role. A user, group or service account
+  removed in the Console drops out of state so the next plan recreates it.
+
+  ```hcl
+  provider "illumio-core" {
+    pce_host     = "https://pce.my-company.com:8443"
+    console_host = "https://my-tenant.illumio.ai"
+    api_username = "api_xxxxxx"
+    api_secret   = "xxxxxxxxxx"
+  }
+
+  resource "illumio-core_console_user" "ada" {
+    email      = "ada@my-company.com"
+    first_name = "Ada"
+    last_name  = "Lovelace"
+
+    roles_and_scopes {
+      role_id = "read_only"
+    }
+  }
+  ```
+
+  The Console API is available to tenants on `illumio.ai` only, and the API
+  key needs the Owner role there. Without `console_host` the Console resources
+  fail with a message naming the argument; nothing else changes.
+
+* The HTTP client now parses the `Content-Type` media type instead of comparing
+  it literally, so `application/json; charset=utf-8` is accepted, and maps an
+  HTTP 409 to the same conflict error a PCE 406 duplicate produces.
+
 ## 2.3.0 (September 11, 2026)
 
 FEATURES:

@@ -30,6 +30,13 @@ const (
 	headerAccept            = "Accept"
 	headerContentType       = "Content-Type"
 	mimeTypeApplicationJSON = "application/json"
+
+	// pceBasePath is the PCE REST API prefix.
+	pceBasePath = "/api/v2"
+	// consoleBasePath is the Illumio Console REST API prefix. The Console is
+	// a different host from the PCE and its public API is versioned v3, but
+	// it accepts the same API key as HTTP Basic credentials.
+	consoleBasePath = "/api/public/v3"
 )
 
 // V2 client for Illumio REST APIs
@@ -50,13 +57,30 @@ type V2 struct {
 // e.g. NewV2("https://pce.my-company.com:8443", 1, "api_xxxxxx", "big-secret", 30, rate.NewLimiter(rate.Limit(float64(125)/float64(60)), 1), 10, 3, false, "", "")
 func NewV2(hostURL string, orgID int, apiUsername string, apiKeySecret string, defaultTimeout int, rateLimiter *rate.Limiter,
 	waitTime int, maxRetries int, insecure bool, caFile string, proxyURL string, proxyCreds string) (*V2, error) {
+	return newClient(hostURL, pceBasePath, orgID, apiUsername, apiKeySecret, defaultTimeout, rateLimiter,
+		waitTime, maxRetries, insecure, caFile, proxyURL, proxyCreds)
+}
+
+// NewConsole builds a client for the Illumio Console REST API.
+//
+// hostURL is the tenant's Console URL, e.g. "https://acme.illumio.ai". The
+// Console has no organization in its paths, so OrgID is left at zero. The same
+// API key that authenticates against the PCE is sent as HTTP Basic credentials.
+func NewConsole(hostURL string, apiUsername string, apiKeySecret string, defaultTimeout int, rateLimiter *rate.Limiter,
+	waitTime int, maxRetries int, insecure bool, caFile string, proxyURL string, proxyCreds string) (*V2, error) {
+	return newClient(hostURL, consoleBasePath, 0, apiUsername, apiKeySecret, defaultTimeout, rateLimiter,
+		waitTime, maxRetries, insecure, caFile, proxyURL, proxyCreds)
+}
+
+func newClient(hostURL string, basePath string, orgID int, apiUsername string, apiKeySecret string, defaultTimeout int, rateLimiter *rate.Limiter,
+	waitTime int, maxRetries int, insecure bool, caFile string, proxyURL string, proxyCreds string) (*V2, error) {
 	if !strings.HasPrefix(hostURL, "http") {
 		return nil, errors.New("hostURL scheme must be 'http(s)'")
 	}
 	// hostURL should end with port number and not with trailing slash
 	// if trailing slash present, remove it
 	hostURL = strings.TrimSuffix(hostURL, "/")
-	baseURL := fmt.Sprintf("%s/api/v2", hostURL)
+	baseURL := fmt.Sprintf("%s%s", hostURL, basePath)
 	transport := http.DefaultTransport.(*http.Transport)
 	if proxyURL != "" {
 		pUrl, err := url.Parse(proxyURL)
@@ -241,7 +265,10 @@ func (c *V2) PrepareRequest(method string, endpoint string, body *gabs.Container
 
 // checkForErrors - Checks for http status code based errors
 func checkForErrors(resp *http.Response) error {
-	resourcePath := strings.Replace(resp.Request.URL.Path, "/api/v2", "", 1)
+	resourcePath := resp.Request.URL.Path
+	for _, prefix := range []string{pceBasePath, consoleBasePath} {
+		resourcePath = strings.Replace(resourcePath, prefix, "", 1)
+	}
 	method := resp.Request.Method
 
 	switch resp.StatusCode {
@@ -257,6 +284,12 @@ func checkForErrors(resp *http.Response) error {
 	case http.StatusUnauthorized:
 		return errors.New("unauthorized: please check your credentials")
 	case http.StatusForbidden:
+		// The Console says why in the body, e.g. "The public API is not
+		// enabled for this tenant". The PCE usually sends nothing useful, so
+		// the generic text stays when there is no message.
+		if detail := responseMessage(resp); detail != "" {
+			return fmt.Errorf("forbidden: %s", detail)
+		}
 		return errors.New("forbidden: you do not have permission OR org_id is invalid")
 	case http.StatusMethodNotAllowed:
 		return fmt.Errorf("not-allowed: %s is not allowed on %s", method, resourcePath)
@@ -269,6 +302,12 @@ func checkForErrors(resp *http.Response) error {
 		// Typed so callers can adopt an existing object with
 		// errors.Is(err, ErrConflict). The message is unchanged.
 		return &NotAcceptableError{Detail: formatNotAcceptableErrors(container)}
+	case http.StatusConflict:
+		// The Console answers a duplicate (email, claim, name) with a 409,
+		// where the PCE uses a 406. Typed so errors.Is(err, ErrConflict)
+		// holds for both.
+		bodyBytes, _ := ioutil.ReadAll(resp.Body)
+		return &ConflictError{Resource: resourcePath, Detail: strings.TrimSpace(string(bodyBytes))}
 
 	// server side errors
 	case http.StatusInternalServerError, http.StatusServiceUnavailable, http.StatusBadGateway:
@@ -287,6 +326,29 @@ func checkForErrors(resp *http.Response) error {
 	log.Printf("[DEBUG] HTTP REQUEST FAILED [%s] %s %d - response: %s",
 		method, resourcePath, resp.StatusCode, bodyString)
 	return fmt.Errorf("failed: status code: %d - error: %v", resp.StatusCode, bodyString)
+}
+
+// responseMessage extracts a human-readable message from a JSON error body of
+// the form {"token": "...", "message": "..."}, or returns "" when there is none.
+func responseMessage(resp *http.Response) string {
+	bodyBytes, err := ioutil.ReadAll(resp.Body)
+	if err != nil || len(bodyBytes) == 0 {
+		return ""
+	}
+	data, err := gabs.ParseJSON(bodyBytes)
+	if err != nil {
+		return ""
+	}
+	message, _ := data.S("message").Data().(string)
+	token, _ := data.S("token").Data().(string)
+	switch {
+	case message != "" && token != "":
+		return fmt.Sprintf("%s (%s)", message, token)
+	case message != "":
+		return message
+	default:
+		return token
+	}
 }
 
 func formatNotAcceptableErrors(data *gabs.Container) string {

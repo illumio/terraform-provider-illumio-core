@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/ioutil"
 	"log"
+	"mime"
 	"net/http"
 	"strconv"
 	"strings"
@@ -188,8 +189,10 @@ func (c *V2) Delete(endpoint string) (*http.Response, error) {
 // GetContainer parses HTTP Response and returns *gabs.Container
 func GetContainer(resp *http.Response) (*gabs.Container, error) {
 	defer resp.Body.Close()
-	// Make sure response type is application/json
-	if contentType := resp.Header.Get(headerContentType); contentType != mimeTypeApplicationJSON {
+	// Make sure response type is application/json. The media type is parsed
+	// rather than compared, because the Console sends
+	// "application/json; charset=utf-8" where the PCE sends the bare type.
+	if contentType := resp.Header.Get(headerContentType); !isJSONContentType(contentType) {
 		bodyBytes, err := ioutil.ReadAll(resp.Body)
 		if err != nil {
 			bodyBytes = []byte{}
@@ -205,6 +208,16 @@ func GetContainer(resp *http.Response) (*gabs.Container, error) {
 		return gabs.ParseJSON(bodyBytes)
 	}
 	return nil, errors.New("no body found")
+}
+
+// isJSONContentType reports whether a Content-Type header names JSON,
+// ignoring parameters such as charset.
+func isJSONContentType(contentType string) bool {
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		return false
+	}
+	return mediaType == mimeTypeApplicationJSON
 }
 
 // PrepareModel Creates container from model

@@ -25,7 +25,7 @@ To connect to the PCE, the provider must be configured at minimum with the `pce_
 terraform {
   required_providers {
     illumio-core = {
-      source  = "alexgoller/illumio-core"
+      source = "alexgoller/illumio-core"
     }
   }
 }
@@ -46,17 +46,17 @@ Proxy, TLS, and HTTP timeout configuration for the PCE connection can be specifi
 terraform {
   required_providers {
     illumio-core = {
-      source  = "alexgoller/illumio-core"
+      source = "alexgoller/illumio-core"
     }
   }
 }
 
 provider "illumio-core" {
   # PCE connection config
-  pce_host        = "https://pce.my-company.com:8443"
-  api_username    = "api_xxxxxx"
-  api_secret      = "xxxxxxxxxx"
-  org_id          = 1
+  pce_host     = "https://pce.my-company.com:8443"
+  api_username = "api_xxxxxx"
+  api_secret   = "xxxxxxxxxx"
+  org_id       = 1
 
   # HTTP request config
   request_timeout = 60
@@ -64,14 +64,49 @@ provider "illumio-core" {
   max_retries     = 5
 
   # TLS config
-  ca_file         = "/path/to/devtest-selfsign.pem"
-  insecure        = yes
+  ca_file  = "/path/to/devtest-selfsign.pem"
+  insecure = yes
 
   # Proxy config
-  proxy_url       = "http://10.0.1.111:3128"
-  proxy_creds     = "username:password"
+  proxy_url   = "http://10.0.1.111:3128"
+  proxy_creds = "username:password"
 }
 ```
+
+### Illumio Console (users and permissions)
+
+Users, their roles, external (identity provider) groups and service accounts are
+not PCE objects: they are managed by the **Illumio Console** through its own REST
+API at `https://<tenant>.illumio.ai/api/public/v3`. The Console URL is tenant
+specific and cannot be derived from the PCE host, so it is a separate provider
+argument, `console_host`. The same API key is used for both; it must hold the
+Owner role in the Console.
+
+```terraform
+terraform {
+  required_providers {
+    illumio-core = {
+      source = "alexgoller/illumio-core"
+    }
+  }
+}
+
+provider "illumio-core" {
+  pce_host     = "https://pce.my-company.com:8443"
+  api_username = "api_xxxxxx"
+  api_secret   = "xxxxxxxxxx"
+  org_id       = 1
+
+  # Only needed for the illumio-core_console_* resources and data sources.
+  # Tenant specific: the Console URL cannot be derived from the PCE host.
+  console_host = "https://my-tenant.illumio.ai"
+}
+```
+
+`console_host` is only required by the `illumio-core_console_*` resources and
+data sources. Configurations that manage PCE policy alone can leave it unset.
+The Console API is available to tenants on `illumio.ai`, not on
+`console.illum.io`.
 
 ## Example Usage
 
@@ -81,7 +116,7 @@ The following HCL (try it out by copying it to a `main.tf` file locally!) sets u
 terraform {
   required_providers {
     illumio-core = {
-      source  = "alexgoller/illumio-core"
+      source = "alexgoller/illumio-core"
     }
   }
 }
@@ -113,10 +148,10 @@ variable "pce_api_secret" {
 }
 
 provider "illumio-core" {
-    pce_host     = var.pce_url
-    org_id       = var.pce_org_id
-    api_username = var.pce_api_key
-    api_secret   = var.pce_api_secret
+  pce_host     = var.pce_url
+  org_id       = var.pce_org_id
+  api_username = var.pce_api_key
+  api_secret   = var.pce_api_secret
 }
 
 # Define labels to be used by the workload
@@ -198,6 +233,7 @@ Want to see more detailed examples? Check out the [GitHub repository](https://gi
 
 - `backoff_time` (Number) Backoff Time (in seconds) on getting 429 (Too Many Requests). Default value: 10. Note: A default rate limit of 125 requests/min is already in place. A jitter of 1-5 seconds will be added to backoff time to randomize backoff.
 - `ca_file` (String) The path to CA certificate file (PEM). In case, certificate is based on legacy CN instead of ASN, set env. variable `GODEBUG=x509ignoreCN=0`. This can also be set by environment variable `ILLUMIO_CA_FILE`
+- `console_host` (String) URL of the tenant's Illumio Console, e.g. `https://my-tenant.illumio.ai`. Required only for the `illumio-core_console_*` resources and data sources, which manage users and permissions through the Console REST API (`/api/public/v3`). The Console is tenant specific and authenticates with the same `api_username` and `api_secret` as the PCE. This can also be set by environment variable `ILLUMIO_CONSOLE_HOST`
 - `insecure` (String) Allow insecure TLS. Only `yes` will mark it insecure. This can also be set by environment variable `ILLUMIO_ALLOW_INSECURE_TLS`
 - `max_retries` (Number) Maximum retries for an API request. Default value: 3
 - `org_id` (Number) ID of the Organization. Can also be set by environment variable `ILLUMIO_PCE_ORG_ID`. Default value: 1

@@ -29,6 +29,22 @@ Proxy, TLS, and HTTP timeout configuration for the PCE connection can be specifi
 
 {{ tffile "examples/provider/provider_with_proxy.tf" }}
 
+### Illumio Console (users and permissions)
+
+Users, their roles, external (identity provider) groups and service accounts are
+not PCE objects: they are managed by the **Illumio Console** through its own REST
+API at `https://<tenant>.illumio.ai/api/public/v3`. The Console URL is tenant
+specific and cannot be derived from the PCE host, so it is a separate provider
+argument, `console_host`. The same API key is used for both; it must hold the
+Owner role in the Console.
+
+{{ tffile "examples/provider/provider_with_console.tf" }}
+
+`console_host` is only required by the `illumio-core_console_*` resources and
+data sources. Configurations that manage PCE policy alone can leave it unset.
+The Console API is available to tenants on `illumio.ai`, not on
+`console.illum.io`.
+
 ## Example Usage
 
 The following HCL (try it out by copying it to a `main.tf` file locally!) sets up an unmanaged workload in the PCE:
